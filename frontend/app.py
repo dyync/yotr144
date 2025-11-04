@@ -2983,15 +2983,16 @@ def create_app():
 
             with gr.TabItem("VIP", id=5):
 
-                with gr.Row(visible=False) as row_vip_out:
-                    vip_output = gr.Image(value=None, label="Image", show_label=False)
-                    vip_output_text = gr.Textbox(value="",visible=False)
                 
                 with gr.Row(visible=True) as row_vip_input:
                     vip_image_input = gr.Image(value=None, label="Image", show_label=False, type="filepath")
         
                     vip_image_input_path = gr.Textbox(visible=False)
-        
+
+                with gr.Row(visible=False) as row_vip_out:
+                    vip_output = gr.Image(value=None, label="Image", show_label=False)
+                    vip_output_text = gr.Textbox(value="",visible=False)
+                    
                 with gr.Row() as row_video_generate:
                     btn_vip_generate = gr.Button("ERSTELLEN", variant="primary")
                     btn_vip_generate_oil = gr.Button("OIL ERSTELLEN", variant="primary")
@@ -3088,7 +3089,7 @@ def create_app():
                 None, 
                 row_vip_out
             ).then(
-                vip_generate_aquarell,
+                vip_generate_bleistift,
                 [vip_image_input_path,vip_cv2_bleistift_pinsel,vip_cv2_bleistift_radius,vip_cv2_bleistift_shadow],
                 [vip_output,vip_output_text]
             )
@@ -3102,7 +3103,7 @@ def create_app():
                 None, 
                 row_vip_out
             ).then(
-                vip_generate_aquarell,
+                vip_generate_point,
                 [vip_image_input_path,vip_cv2_point_color],
                 [vip_output,vip_output_text]
             )
