@@ -294,27 +294,66 @@ def cv2_aquarell(input_img, pinsel, radius):
 
 
 #vip bleistift
-def cv2_bleistift(input_img, pinsel, radius, shadow):
+import cv2
+import numpy as np
+import uuid
+import sys
+import os
+
+def cv2_bleistift(input_img, pinsel=60, radius=0.07, shadow=0.05):
     print(f'[/cv2_bleistift] input_img: {input_img}')
     print(f'[/cv2_bleistift] pinsel      : {pinsel}')
     print(f'[/cv2_bleistift] radius      : {radius}')
     print(f'[/cv2_bleistift] shadow      : {shadow}')
 
-    bgr = cv2.imread(input_img)
+    # Validate input path
+    if not os.path.isfile(input_img):
+        raise FileNotFoundError(f"Input image not found: {input_img}")
 
+    bgr = cv2.imread(input_img)
+    if bgr is None or not isinstance(bgr, np.ndarray):
+        raise ValueError(f"Failed to load image: {input_img}")
+
+    # Apply pencil sketch filter
     try:
-        bleistift_sw, bleistift_color = cv2.pencilSketch(bgr, pinsel, radius, shadow)
+        bleistift_sw, bleistift_color = cv2.pencilSketch(
+            bgr,
+            sigma_s=pinsel,
+            sigma_r=radius,
+            shade_factor=shadow
+        )
     except Exception as e:
-        print(f"[warn] xphoto.oilPainting unavailable, using edgePreservingFilter: {e}", file=sys.stderr)
-        bleistift_sw, bleistift_color = cv2.pencilSketch(bgr, pinsel=60, radius=0.07, shadow=0.05) 
-    output_path = f"output_{uuid.uuid4().hex[:8]}.png"
+        print(f"[warn] pencilSketch failed, using fallback parameters: {e}", file=sys.stderr)
+        try:
+            bleistift_sw, bleistift_color = cv2.pencilSketch(
+                bgr,
+                sigma_s=60,
+                sigma_r=0.07,
+                shade_factor=0.05
+            )
+        except Exception as e2:
+            raise RuntimeError(f"Fallback pencilSketch also failed: {e2}")
+
+    # Ensure image is valid and saveable
+    if bleistift_sw is None or not isinstance(bleistift_sw, np.ndarray):
+        raise ValueError("Invalid output image from pencilSketch")
+
+    if bleistift_sw.dtype != np.uint8:
+        bleistift_sw = cv2.convertScaleAbs(bleistift_sw)
+
+    if len(bleistift_sw.shape) == 2:
+        bleistift_sw = cv2.cvtColor(bleistift_sw, cv2.COLOR_GRAY2BGR)
+
+    # Save to current working directory
+    output_filename = f"output_{uuid.uuid4().hex[:8]}.png"
+    output_path = os.path.join(os.getcwd(), output_filename)
 
     success = cv2.imwrite(output_path, bleistift_sw)
     if not success:
         raise RuntimeError(f"Failed to save image to {output_path}")
 
+    print(f"[cv2_bleistift] Saved output to: {output_path}")
     return output_path
-
 
 
 
@@ -671,14 +710,6 @@ async def generatevip(request: Request):
             print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate bleistift...')
             logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate bleistift...')
 
-            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
-            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
-
-            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
-            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
-
-            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
-            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
 
             
             result = cv2_bleistift(
@@ -695,15 +726,6 @@ async def generatevip(request: Request):
         if req_data["method"] == "point":
             print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate point...')
             logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate point...')
-
-            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
-            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
-
-            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
-            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
-
-            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
-            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
 
             
             result = cv2_point(
