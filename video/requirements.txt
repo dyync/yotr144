@@ -18,3 +18,5 @@ pynvml
 opencv-contrib-python
 imageio
 imageio-ffmpeg
+scipy
+scikit-learn

@@ -17,6 +17,10 @@ import re
 from datetime import datetime
 import sys
 import cv2
+import scipy.spatial
+import random
+import math
+from sklearn.cluster import KMeans
 
 # Alternative video export implementation
 try:
@@ -226,6 +230,20 @@ def predict(input_img, ver):
     
     return output_path
 
+
+####
+# sigma_s controls the size of the neighborhood. Range 1 - 200
+# = pinsel
+#   -bleistift -> 3 - 15 1
+#    -aquarell -> 1 - 200 1
+#    -bleistift -> 1 - 200 1
+# sigma_r controls the how dissimilar colors within the neighborhood will be averaged. 
+# - radius 
+#   -bleistift / o_dyn -> 5 - 50 1
+#   -aquarell / sigma_r  -> 0 - 1 0.1
+#   -bleistift / sigma_r  -> 0 - 1 0.1
+#A larger sigma_r results in large regions of constant color. Range 0 -
+
 #vip oil
 def cv2_oilpainting(input_img, pinsel, radius):
     print(f'[/cv2_oilpainting] input_img: {input_img}')
@@ -242,6 +260,110 @@ def cv2_oilpainting(input_img, pinsel, radius):
     output_path = f"output_{uuid.uuid4().hex[:8]}.png"
 
     success = cv2.imwrite(output_path, oil)
+    if not success:
+        raise RuntimeError(f"Failed to save image to {output_path}")
+
+    return output_path
+
+
+#vip aquarell
+def cv2_aquarell(input_img, pinsel, radius):
+    print(f'[/cv2_aquarell] input_img: {input_img}')
+    print(f'[/cv2_aquarell] pinsel      : {pinsel}')
+    print(f'[/cv2_aquarell] radius      : {radius}')
+
+    bgr = cv2.imread(input_img)
+
+    try:
+        aquarell = cv2.stylization(bgr, pinsel, radius)
+    except Exception as e:
+        print(f'[/cv2_aquarell] err {e} ... setting to default')
+        aquarell = cv2.stylization(bgr, sigma_s=60, sigma_r=0.6)
+    output_path = f"output_{uuid.uuid4().hex[:8]}.png"
+
+    success = cv2.imwrite(output_path, aquarell)
+    if not success:
+        raise RuntimeError(f"Failed to save image to {output_path}")
+
+    return output_path
+
+
+
+
+
+
+
+#vip bleistift
+def cv2_bleistift(input_img, pinsel, radius, shadow):
+    print(f'[/cv2_bleistift] input_img: {input_img}')
+    print(f'[/cv2_bleistift] pinsel      : {pinsel}')
+    print(f'[/cv2_bleistift] radius      : {radius}')
+    print(f'[/cv2_bleistift] shadow      : {shadow}')
+
+    bgr = cv2.imread(input_img)
+
+    try:
+        bleistift_sw, bleistift_color = cv2.pencilSketch(bgr, pinsel, radius, shadow)
+    except Exception as e:
+        print(f"[warn] xphoto.oilPainting unavailable, using edgePreservingFilter: {e}", file=sys.stderr)
+        bleistift_sw, bleistift_color = cv2.pencilSketch(bgr, pinsel=60, radius=0.07, shadow=0.05) 
+    output_path = f"output_{uuid.uuid4().hex[:8]}.png"
+
+    success = cv2.imwrite(output_path, bleistift_sw)
+    if not success:
+        raise RuntimeError(f"Failed to save image to {output_path}")
+
+    return output_path
+
+
+
+
+
+
+
+
+#vip pointillismus
+def cv2_point(input_img, primary_colors):
+    print(f'[/cv2_pointillism] input_img       : {input_img}')
+    print(f'[/cv2_pointillism] primary_colors  : {primary_colors}')
+
+    img = cv2.imread(input_img)
+    if img is None:
+        raise ValueError(f"Could not read image from {input_img}")
+
+    radius_width = int(math.ceil(max(img.shape) / 1000))
+
+    clt = KMeans(n_clusters=primary_colors)
+    clt.fit(img.reshape(-1, 3))
+    palette = clt.cluster_centers_
+
+    complements = 255 - palette
+    palette = np.vstack((palette, complements))
+
+    r = 3 // 2
+    grid = []
+    for i in range(0, img.shape[0], 3):
+        for j in range(0, img.shape[1], 3):
+            y = random.randint(-r, r) + i
+            x = random.randint(-r, r) + j
+            grid.append((y % img.shape[0], x % img.shape[1]))
+    random.shuffle(grid)
+
+    pixel_colors = np.array([img[y, x] for y, x in grid])
+    distances = scipy.spatial.distance.cdist(pixel_colors, palette)
+    maxima = np.amax(distances, axis=1)
+    distances = maxima[:, None] - distances
+    summ = np.sum(distances, axis=1)
+    distances /= summ[:, None]
+
+    canvas = img.copy()
+    for i, (y, x) in enumerate(grid):
+        probs = np.argsort(distances[i])
+        color = palette[probs[-1]]
+        cv2.ellipse(canvas, (x, y), (radius_width, radius_width), 0, 0, 360, color, -1, cv2.LINE_AA)
+
+    output_path = f"pointillism_{uuid.uuid4().hex[:8]}.png"
+    success = cv2.imwrite(output_path, canvas)
     if not success:
         raise RuntimeError(f"Failed to save image to {output_path}")
 
@@ -518,6 +640,78 @@ async def generatevip(request: Request):
             )
             print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [go] result {result}')
             logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [go] result {result}')
+            
+            return JSONResponse({"result_status": 200, "result_data": result})
+                           
+        if req_data["method"] == "aquarell":
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate aquarell...')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate aquarell...')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
+
+            
+            result = cv2_oilpainting(
+                req_data["req_path"],
+                req_data["req_pinsel"],
+                req_data["req_radius"]
+            )
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] result {result}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] result {result}')
+            
+            return JSONResponse({"result_status": 200, "result_data": result})
+                                
+        if req_data["method"] == "bleistift":
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate bleistift...')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate bleistift...')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
+
+            
+            result = cv2_bleistift(
+                req_data["req_path"],
+                req_data["req_pinsel"],
+                req_data["req_radius"],
+                req_data["req_shadow"]
+            )
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] result {result}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] result {result}')
+            
+            return JSONResponse({"result_status": 200, "result_data": result})
+                                            
+        if req_data["method"] == "point":
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate point...')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] trying to generate point...')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_path"]: {req_data["req_path"]}')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_pinsel"]: {req_data["req_pinsel"]}')
+
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] req_data["req_radius"]: {req_data["req_radius"]}')
+
+            
+            result = cv2_point(
+                req_data["req_path"],
+                req_data["req_color"]
+            )
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] result {result}')
+            logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generatevip] result {result}')
             
             return JSONResponse({"result_status": 200, "result_data": result})
             
